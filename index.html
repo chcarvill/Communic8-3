@@ -128,6 +128,16 @@
   }
 
   /* ── Toolbar ────────────────────────────────────────────── */
+  #focus-strip { padding: 10px 24px; background: var(--paper-dim); border-bottom: 1px solid var(--line); }
+  .focus-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; font-size: 13px; color: var(--ink-soft); margin-bottom: 8px; }
+  .focus-head strong { color: var(--ink); font-family: var(--serif); font-size: 15px; }
+  .focus-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .focus-slot { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--sage); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .focus-slot input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--ink); }
+  .focus-slot label { font-size: 11px; color: var(--ink-soft); }
+  .focus-due { font-size: 11px; color: var(--clay-dark); font-weight: 600; }
+  @media (max-width: 760px) { .focus-slots { grid-template-columns: 1fr; } }
+
   #toolbar {
     flex: 0 0 auto;
     display: flex;
@@ -1026,6 +1036,8 @@
     <button class="board-tab" data-board="f2f">F2F sales campaigns</button>
     <button class="board-tab" data-board="repository">Ideas repository</button>
   </div>
+
+  <div id="focus-strip"></div>
 
   <div id="toolbar">
     <button class="btn primary" id="btn-add-idea">+ New idea</button>

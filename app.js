@@ -6,6 +6,9 @@
    ============================================================ */
 
 const STORAGE_KEY = "communic8_marketing_state_v1";
+const APP_NAME = "Communic8"; // change the displayed name here
+const FOCUS_SLOTS = 3;
+const FOCUS_DEFAULTS = ["Direct outreach — cold", "Content — video & audio", "Partnerships & referral"];
 
 const CATEGORY_COLOR_VARS = {
   coral: "coral", amber: "amber", teal: "teal", blue: "blue",
@@ -79,7 +82,11 @@ async function boot() {
   }
   migrateState();
   saveToStorage();
+  document.title = APP_NAME + " — Marketing & Sales Board";
+  const h1 = document.querySelector("header h1");
+  if (h1) h1.textContent = APP_NAME + " — Marketing & Sales Board";
   wireBoardTabs();
+  wireFocusStrip();
   render();
 }
 
@@ -105,6 +112,48 @@ function migrateState() {
   });
   if (!STATE.currentBoard) STATE.currentBoard = "random";
   if (!Array.isArray(STATE.repository)) STATE.repository = [];
+  if (!Array.isArray(STATE.focusChannels)) {
+    STATE.focusChannels = FOCUS_DEFAULTS.map((c) => ({ channel: c, why: "", review: "" }));
+  }
+  while (STATE.focusChannels.length < FOCUS_SLOTS) STATE.focusChannels.push({ channel: "", why: "", review: "" });
+}
+
+/* Focus channels: up to three, shown on the Homepage board. Free text with  */
+/* a suggestion list, so any channel (e.g. "Meta ads") can be typed in.     */
+function escHtml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function renderFocusStrip() {
+  const el = document.getElementById("focus-strip");
+  if (!el) return;
+  const show = STATE.currentBoard === "random";
+  el.style.display = show ? "" : "none";
+  if (!show) return;
+  const labels = [...new Set(STATE.categories.filter((c) => c.board === "random").map((c) => c.label))];
+  const today = new Date().toISOString().slice(0, 10);
+  el.innerHTML =
+    `<div class="focus-head"><strong>Focus channels</strong><span>Up to three at a time. Pick from the list or type your own, and change them whenever you like. Nothing else is deleted.</span></div>` +
+    `<datalist id="focus-list">${labels.map((l) => `<option value="${escHtml(l)}"></option>`).join("")}</datalist>` +
+    `<div class="focus-slots">${STATE.focusChannels.map((s, i) =>
+      `<div class="focus-slot"><input list="focus-list" data-focus="${i}" data-f="channel" value="${escHtml(s.channel)}" placeholder="Choose or type a channel">` +
+      `<input data-focus="${i}" data-f="why" value="${escHtml(s.why)}" placeholder="Why this channel?">` +
+      `<label>Review on</label><input type="date" data-focus="${i}" data-f="review" value="${escHtml(s.review)}">` +
+      `${s.review && s.review <= today ? '<span class="focus-due">Review due</span>' : ""}</div>`).join("")}</div>`;
+}
+
+function wireFocusStrip() {
+  const el = document.getElementById("focus-strip");
+  if (!el) return;
+  const onEdit = (e) => {
+    const t = e.target;
+    if (t.dataset.focus === undefined) return;
+    STATE.focusChannels[Number(t.dataset.focus)][t.dataset.f] = t.value;
+    saveToStorage();
+    if (t.dataset.f === "review" && e.type === "change") renderFocusStrip();
+  };
+  el.addEventListener("input", onEdit);
+  el.addEventListener("change", onEdit);
 }
 
 /* ---------------------------------------------------------- */
@@ -307,6 +356,7 @@ function monthGridWeeks(monthStart) {
 /* ---------------------------------------------------------- */
 
 function render() {
+  renderFocusStrip();
   const board = BOARDS.find((b) => b.id === STATE.currentBoard);
   if (board && board.page) {
     renderRepoStats();
