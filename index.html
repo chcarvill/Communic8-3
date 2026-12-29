@@ -739,6 +739,78 @@
     border-top: 1px solid var(--line);
   }
 
+
+  /* ── Delete button on idea cards ───────────────────────── */
+  .idea-card .card-delete {
+    position: absolute; top: 5px; right: 6px; width: 20px; height: 20px; padding: 0;
+    font-size: 11px; line-height: 18px; text-align: center; cursor: pointer;
+    background: transparent; color: var(--ink-soft); border: 1px solid transparent;
+    border-radius: 50%; opacity: 0.55;
+  }
+  .idea-card .card-delete:hover, .idea-card .card-delete:focus-visible {
+    opacity: 1; color: #B04A3A; border-color: #B04A3A; background: var(--paper); outline: none;
+  }
+
+  /* ── Undo after deleting a card ────────────────────────── */
+  #undo-toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 60;
+    display: none; align-items: center; gap: 12px; max-width: calc(100vw - 24px);
+    background: var(--ink); color: #fff; border-radius: 10px; padding: 10px 14px;
+    font-family: var(--sans); font-size: 13px; box-shadow: var(--shadow-lift);
+  }
+  #undo-toast.show { display: flex; }
+  #undo-toast button {
+    font-family: var(--sans); font-size: 12px; font-weight: 600; cursor: pointer;
+    background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.55);
+    border-radius: 6px; padding: 3px 10px;
+  }
+  #undo-toast button:hover, #undo-toast button:focus-visible { background: rgba(255,255,255,0.18); outline: none; }
+  #undo-toast #undo-close { border: none; padding: 3px 6px; opacity: 0.7; }
+
+  /* ── File links on content ideas ───────────────────────── */
+  .idea-card .file-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; align-items: center; }
+  .idea-card .file-chip {
+    font-family: var(--sans); font-size: 10px; font-weight: 600; text-decoration: none;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background: var(--sage-tint); color: var(--sage-dark); border: 1px solid var(--sage);
+    border-radius: 10px; padding: 2px 8px; cursor: pointer;
+  }
+  .idea-card .file-chip:hover { background: var(--sage); color: white; }
+  .idea-card .file-add {
+    font-family: var(--sans); font-size: 10px; font-weight: 600; background: transparent;
+    color: var(--ink-soft); border: 1px dashed var(--line); border-radius: 10px;
+    padding: 2px 8px; cursor: pointer;
+  }
+  .idea-card .file-add:hover { border-color: var(--sage); color: var(--sage-dark); }
+  #files-overlay {
+    position: fixed; inset: 0; background: rgba(31,41,55,0.35); display: none;
+    align-items: center; justify-content: center; z-index: 55;
+  }
+  #files-overlay.open { display: flex; }
+  #files-modal {
+    background: var(--paper); border-radius: 14px; padding: 22px 24px; width: 400px;
+    max-width: calc(100vw - 24px); max-height: 88vh; overflow-y: auto; box-shadow: var(--shadow-lift);
+  }
+  #files-modal h2 { font-family: var(--serif); font-size: 17px; margin: 0 0 4px; }
+  #files-modal .files-sub { font-size: 12px; color: var(--ink-soft); margin: 0 0 12px; }
+  #files-modal label { font-size: 12px; color: var(--ink-soft); display: block; margin: 10px 0 4px; }
+  #files-modal input {
+    width: 100%; font-family: var(--sans); font-size: 13px; border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 9px; background: var(--paper); color: var(--ink);
+  }
+  #files-list { margin: 0 0 6px; }
+  .files-item {
+    display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .files-item a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sage-dark); }
+  .files-item button {
+    font-family: var(--sans); font-size: 11px; background: transparent; border: 1px solid var(--line);
+    border-radius: 6px; padding: 2px 8px; cursor: pointer; color: var(--ink-soft);
+  }
+  #files-error { color: #B04A3A; font-size: 12px; min-height: 16px; margin-top: 6px; }
+  #files-modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
   /* ── Ideas repository page ─────────────────────────────── */
   #repo-view {
     flex: 1 1 auto;
@@ -1188,6 +1260,29 @@
     <div class="modal-actions">
       <button class="btn" id="btn-cancel-modal">Cancel</button>
       <button class="btn primary" id="btn-save-idea">Add idea</button>
+    </div>
+  </div>
+</div>
+
+<div id="undo-toast" role="status" aria-live="polite">
+  <span id="undo-msg"></span>
+  <button type="button" id="undo-btn">Undo</button>
+  <button type="button" id="undo-close" aria-label="Dismiss">✕</button>
+</div>
+
+<div id="files-overlay">
+  <div id="files-modal" role="dialog" aria-labelledby="files-title">
+    <h2 id="files-title">File links</h2>
+    <p class="files-sub" id="files-sub"></p>
+    <div id="files-list"></div>
+    <label for="files-label">What is it? (optional)</label>
+    <input id="files-label" type="text" placeholder="e.g. Raw footage, Script, Final edit" />
+    <label for="files-url">Link</label>
+    <input id="files-url" type="text" placeholder="Paste the link, e.g. https://drive.proton.me/..." />
+    <div id="files-error" role="alert"></div>
+    <div class="modal-actions">
+      <button class="btn" id="btn-files-done">Done</button>
+      <button class="btn primary" id="btn-files-add">Add link</button>
     </div>
   </div>
 </div>

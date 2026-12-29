@@ -450,11 +450,14 @@ function renderCanvas() {
     const creationChild = STATE.children.find((c) => c.ideaId === idea.id && c.type === "creation");
     const applicationChild = STATE.children.find((c) => c.ideaId === idea.id && c.type === "application");
     const canSendToDo = STATE.currentBoard === "content" && (idea.strategicObjective || idea.description);
+    const fileRowHtml = STATE.currentBoard === "content" ? buildFileRowHtml(idea) : "";
 
     card.innerHTML = `
+      <button type="button" class="card-delete" data-action="delete-idea" data-idea="${idea.id}" title="Delete this card" aria-label="Delete this card">✕</button>
       <span class="cat-tag" style="color: var(--${cat.color});">${escapeHtml(cat.label)}</span>
       <div class="idea-title">${escapeHtml(idea.title)}</div>
       <div class="idea-desc">${escapeHtml(idea.description || "")}</div>
+      ${fileRowHtml}
       <div class="spawn-row">
         <button class="spawn-btn creation ${creationChild ? "spawned" : ""}" data-action="spawn-creation" data-idea="${idea.id}">
           <img src="assets/icon-creation.png" alt="" /> ${creationChild ? "Building ✓" : "Build it"}
@@ -552,6 +555,8 @@ function wireCanvasDragController() {
     const card = e.target.closest(".idea-card");
     if (!card) return;
     if (e.target.closest(".spawn-btn")) return; // don't drag when clicking a button
+    if (e.target.closest(".card-delete")) return; // the ✕ is a button, not a drag handle
+    if (e.target.closest(".file-row")) return; // file links and the + Files button are clickable, not draggable
     if (e.target.closest(".child-card")) return; // don't drag the idea card when interacting with an embedded chip (date field, icons, or dragging the chip itself)
 
     const ideaId = card.dataset.ideaId;
@@ -863,6 +868,7 @@ function buildFullBoardEmailBody() {
     ideasInCat.forEach((idea) => {
       lines.push(`• ${idea.title}`);
       if (idea.description) lines.push(`   ${idea.description}`);
+      (idea.files || []).forEach((f) => lines.push(`   File: ${f.label} — ${f.url}`));
       const kids = STATE.children.filter((c) => c.ideaId === idea.id);
       kids.forEach((child) => {
         const typeLabel = child.type === "creation" ? "Build" : "Do";
@@ -935,10 +941,201 @@ function wireCanvasDropTarget() {
 }
 
 /* ---------------------------------------------------------- */
+
+/* ---------------------------------------------------------- */
+/* File links on content ideas                                   */
+/* Each content idea can hold online links (Proton Drive,        */
+/* OneDrive, Google Drive, a website...). They show as chips on  */
+/* the card and are managed from the "+ Files" pop-up. Stored as */
+/* idea.files = [{ id, label, url }].                            */
+/* ---------------------------------------------------------- */
+
+function cleanFileUrl(raw) {
+  let u = (raw || "").trim();
+  if (!u) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u; // "drive.proton.me/..." -> https://...
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null; // links only, nothing that runs code
+    if (!parsed.hostname.includes(".")) return null;
+    return parsed.href;
+  } catch (err) {
+    return null;
+  }
+}
+
+function fileLabelFor(f) {
+  if (f.label) return f.label;
+  try { return new URL(f.url).hostname.replace(/^www\./, ""); } catch (err) { return f.url; }
+}
+
+function buildFileRowHtml(idea) {
+  const chips = (idea.files || [])
+    .map((f) => `<a class="file-chip" href="${escapeHtml(f.url)}" target="_blank" rel="noopener" title="${escapeHtml(f.url)}">${escapeHtml(fileLabelFor(f))}</a>`)
+    .join("");
+  const count = (idea.files || []).length;
+  return `<div class="file-row">${chips}<button type="button" class="file-add" data-action="files" data-idea="${idea.id}" title="Add or remove file links for this idea">${count ? "Edit files" : "+ Files"}</button></div>`;
+}
+
+/* Deleting a card removes the idea, any Build / Do tasks spawned from it */
+/* (staging, calendar), its canvas position and its file links. A toast  */
+/* then offers Undo for 15 seconds; several deletions in a row can be    */
+/* undone one by one, newest first.                                      */
+const UNDO_SECONDS = 15;
+let deletedStack = [];   // [{ idea, index, kids, pos }]
+let undoTimer = null;
+
+function showUndoToast(message) {
+  document.getElementById("undo-msg").textContent = message;
+  document.getElementById("undo-toast").classList.add("show");
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(hideUndoToast, UNDO_SECONDS * 1000);
+}
+
+function hideUndoToast() {
+  clearTimeout(undoTimer);
+  document.getElementById("undo-toast").classList.remove("show");
+  deletedStack = []; // once the toast is gone, the deletions are final
+}
+
+function deleteIdea(ideaId) {
+  const index = STATE.ideas.findIndex((i) => i.id === ideaId);
+  if (index === -1) return;
+  const idea = STATE.ideas[index];
+  const kids = STATE.children.filter((c) => c.ideaId === ideaId);
+  deletedStack.push({ idea, index, kids, pos: STATE.canvasPositions[ideaId] });
+  STATE.ideas.splice(index, 1);
+  STATE.children = STATE.children.filter((c) => c.ideaId !== ideaId);
+  delete STATE.canvasPositions[ideaId];
+  saveToStorage();
+  render();
+  let msg = `Deleted "${idea.title}"`;
+  if (kids.length) msg += ` and its ${kids.length} Build / Do task${kids.length === 1 ? "" : "s"}`;
+  if (deletedStack.length > 1) msg += ` (${deletedStack.length} deleted)`;
+  showUndoToast(msg + ".");
+}
+
+function undoDelete() {
+  const last = deletedStack.pop();
+  if (!last) return;
+  STATE.ideas.splice(Math.min(last.index, STATE.ideas.length), 0, last.idea);
+  STATE.children.push(...last.kids);
+  if (last.pos) STATE.canvasPositions[last.idea.id] = last.pos;
+  saveToStorage();
+  render();
+  if (deletedStack.length) {
+    showUndoToast(`Restored "${last.idea.title}". ${deletedStack.length} more can be undone.`);
+  } else {
+    hideUndoToast();
+  }
+}
+
+document.getElementById("undo-btn").addEventListener("click", undoDelete);
+document.getElementById("undo-close").addEventListener("click", hideUndoToast);
+
+let filesModalIdeaId = null;
+
+function renderFilesModal() {
+  const idea = STATE.ideas.find((i) => i.id === filesModalIdeaId);
+  const list = document.getElementById("files-list");
+  list.innerHTML = "";
+  if (!idea) return;
+  (idea.files || []).forEach((f) => {
+    const row = document.createElement("div");
+    row.className = "files-item";
+    const link = document.createElement("a");
+    link.href = f.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = fileLabelFor(f);
+    link.title = f.url;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Remove";
+    del.addEventListener("click", () => {
+      idea.files = idea.files.filter((x) => x.id !== f.id);
+      saveToStorage();
+      renderFilesModal();
+      render();
+    });
+    row.appendChild(link);
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+
+function openFilesModal(ideaId) {
+  const idea = STATE.ideas.find((i) => i.id === ideaId);
+  if (!idea) return;
+  filesModalIdeaId = ideaId;
+  document.getElementById("files-sub").textContent = idea.title;
+  document.getElementById("files-label").value = "";
+  document.getElementById("files-url").value = "";
+  document.getElementById("files-error").textContent = "";
+  renderFilesModal();
+  document.getElementById("files-overlay").classList.add("open");
+  document.getElementById("files-url").focus();
+}
+
+function closeFilesModal() {
+  document.getElementById("files-overlay").classList.remove("open");
+  filesModalIdeaId = null;
+}
+
+function addFileFromModal() {
+  const idea = STATE.ideas.find((i) => i.id === filesModalIdeaId);
+  if (!idea) return;
+  const urlInput = document.getElementById("files-url");
+  const url = cleanFileUrl(urlInput.value);
+  const err = document.getElementById("files-error");
+  if (!url) {
+    err.textContent = "Please paste a web link (it should start with https://).";
+    urlInput.focus();
+    return;
+  }
+  err.textContent = "";
+  idea.files = idea.files || [];
+  idea.files.push({
+    id: "f_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+    label: document.getElementById("files-label").value.trim(),
+    url,
+  });
+  saveToStorage();
+  document.getElementById("files-label").value = "";
+  urlInput.value = "";
+  renderFilesModal();
+  render();
+  document.getElementById("files-label").focus();
+}
+
+document.getElementById("btn-files-add").addEventListener("click", addFileFromModal);
+document.getElementById("btn-files-done").addEventListener("click", closeFilesModal);
+document.getElementById("files-overlay").addEventListener("click", (e) => {
+  if (e.target.id === "files-overlay") closeFilesModal();
+});
+["files-label", "files-url"].forEach((id) => {
+  document.getElementById(id).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addFileFromModal(); }
+    if (e.key === "Escape") closeFilesModal();
+  });
+});
+
 /* Event delegation for buttons rendered dynamically             */
 /* ---------------------------------------------------------- */
 
 document.addEventListener("click", (e) => {
+  const deleteBtn = e.target.closest("[data-action='delete-idea']");
+  if (deleteBtn) {
+    deleteIdea(deleteBtn.dataset.idea);
+    return;
+  }
+
+  const filesBtn = e.target.closest("[data-action='files']");
+  if (filesBtn) {
+    openFilesModal(filesBtn.dataset.idea);
+    return;
+  }
+
   const spawnBtn = e.target.closest("[data-action='spawn-creation'], [data-action='spawn-application']");
   if (spawnBtn) {
     const ideaId = spawnBtn.dataset.idea;
