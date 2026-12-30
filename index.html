@@ -740,6 +740,41 @@
   }
 
 
+  /* ── Mission Control packs ─────────────────────────────── */
+  .idea-card .proj-tag {
+    font-family: var(--sans); font-size: 10px; font-weight: 600; color: var(--sage-dark);
+    margin: 0 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #modal-project-row { margin-top: 4px; }
+  #modal-project-hint { font-size: 11px; color: var(--ink-soft); margin-top: 4px; min-height: 14px; }
+  #modal .btn:disabled, #pack-modal .btn:disabled { opacity: 0.45; cursor: default; }
+  #pack-overlay {
+    position: fixed; inset: 0; background: rgba(31,41,55,0.35); display: none;
+    align-items: center; justify-content: center; z-index: 56;
+  }
+  #pack-overlay.open { display: flex; }
+  #pack-modal {
+    background: var(--paper); border-radius: 14px; padding: 22px 24px; width: 520px;
+    max-width: calc(100vw - 24px); max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow-lift);
+  }
+  #pack-modal h2 { font-family: var(--serif); font-size: 17px; margin: 0 0 4px; }
+  #pack-modal h3 { font-family: var(--serif); font-size: 14px; margin: 16px 0 0; }
+  #pack-modal .pack-sub { font-size: 12px; color: var(--ink-soft); margin: 0 0 8px; }
+  #pack-modal label { font-size: 12px; color: var(--ink-soft); display: block; margin: 10px 0 4px; }
+  #pack-modal textarea {
+    width: 100%; font-family: var(--sans); font-size: 13px; border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 9px; background: var(--paper); color: var(--ink); resize: vertical;
+  }
+  #pack-modal .pack-already { font-size: 11px; color: var(--ink-soft); font-style: italic; margin-top: 3px; }
+  #pack-modal .pack-auto { font-size: 12px; color: var(--ink-soft); margin-top: 10px; }
+  #pack-modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  #c8-flash {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 62; display: none;
+    background: var(--ink); color: #fff; border-radius: 10px; padding: 10px 16px; font-size: 13px;
+    max-width: calc(100vw - 24px); box-shadow: var(--shadow-lift);
+  }
+  #c8-flash.show { display: block; }
+
   /* ── Delete button on idea cards ───────────────────────── */
   .idea-card .card-delete {
     position: absolute; top: 5px; right: 6px; width: 20px; height: 20px; padding: 0;
@@ -1238,6 +1273,12 @@
     <label id="modal-desc-label">Description (optional)</label>
     <textarea id="modal-desc" placeholder="A line or two of context…"></textarea>
 
+    <div id="modal-project-row" style="display:none;">
+      <label for="modal-project">Is this content for a Mission Control project? (optional)</label>
+      <select id="modal-project"></select>
+      <div id="modal-project-hint"></div>
+    </div>
+
     <div id="modal-content-fields" style="display:none;">
       <label>What's your strategic objective here?</label>
       <textarea id="modal-content-strategic" placeholder="Why this, why now — what's it in service of?"></textarea>
@@ -1259,10 +1300,26 @@
 
     <div class="modal-actions">
       <button class="btn" id="btn-cancel-modal">Cancel</button>
+      <button class="btn" id="btn-pack-mc" disabled title="Choose a Mission Control project first">Pack for Mission Control</button>
       <button class="btn primary" id="btn-save-idea">Add idea</button>
     </div>
   </div>
 </div>
+
+<div id="pack-overlay">
+  <div id="pack-modal" role="dialog" aria-labelledby="pack-title">
+    <h2 id="pack-title">Pack for Mission Control</h2>
+    <p class="pack-sub" id="pack-sub"></p>
+    <div id="pack-fields"></div>
+    <p class="pack-auto">The Communic8 campaign link is added for you, pointing back to this idea.</p>
+    <div class="modal-actions">
+      <button class="btn" id="btn-pack-back">Back</button>
+      <button class="btn primary" id="btn-pack-go">Pack and add idea</button>
+    </div>
+  </div>
+</div>
+
+<div id="c8-flash" role="status" aria-live="polite"></div>
 
 <div id="undo-toast" role="status" aria-live="polite">
   <span id="undo-msg"></span>

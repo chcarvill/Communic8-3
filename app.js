@@ -88,6 +88,7 @@ async function boot() {
   wireBoardTabs();
   wireFocusStrip();
   render();
+  handleDeepLinks();
 }
 
 /* Brings older saved boards up to date with the tab reorg: tags any     */
@@ -451,12 +452,15 @@ function renderCanvas() {
     const applicationChild = STATE.children.find((c) => c.ideaId === idea.id && c.type === "application");
     const canSendToDo = STATE.currentBoard === "content" && (idea.strategicObjective || idea.description);
     const fileRowHtml = STATE.currentBoard === "content" ? buildFileRowHtml(idea) : "";
+    const projTagHtml = idea.project && idea.project.name
+      ? `<div class="proj-tag" title="Mission Control project">\u2192 ${escapeHtml(idea.project.name)}</div>` : "";
 
     card.innerHTML = `
       <button type="button" class="card-delete" data-action="delete-idea" data-idea="${idea.id}" title="Delete this card" aria-label="Delete this card">✕</button>
       <span class="cat-tag" style="color: var(--${cat.color});">${escapeHtml(cat.label)}</span>
       <div class="idea-title">${escapeHtml(idea.title)}</div>
       <div class="idea-desc">${escapeHtml(idea.description || "")}</div>
+      ${projTagHtml}
       ${fileRowHtml}
       <div class="spawn-row">
         <button class="spawn-btn creation ${creationChild ? "spawned" : ""}" data-action="spawn-creation" data-idea="${idea.id}">
@@ -869,6 +873,7 @@ function buildFullBoardEmailBody() {
       lines.push(`• ${idea.title}`);
       if (idea.description) lines.push(`   ${idea.description}`);
       (idea.files || []).forEach((f) => lines.push(`   File: ${f.label} — ${f.url}`));
+      if (idea.project && idea.project.name) lines.push(`   For project: ${idea.project.name}`);
       const kids = STATE.children.filter((c) => c.ideaId === idea.id);
       kids.forEach((child) => {
         const typeLabel = child.type === "creation" ? "Build" : "Do";
@@ -975,6 +980,155 @@ function buildFileRowHtml(idea) {
     .join("");
   const count = (idea.files || []).length;
   return `<div class="file-row">${chips}<button type="button" class="file-add" data-action="files" data-idea="${idea.id}" title="Add or remove file links for this idea">${count ? "Edit files" : "+ Files"}</button></div>`;
+}
+
+
+/* ---------------------------------------------------------- */
+/* Mission Control projects and packs                            */
+/* Communic8, The Process and Mission Control all live under     */
+/* chcarvill.github.io, so they share the browser's saved data.  */
+/* Project names come from Mission Control's Portfolio and The   */
+/* Process. A "pack" (the funnel and marketing answers) is left  */
+/* in an inbox that The Process files into the right endeavour.  */
+/* ---------------------------------------------------------- */
+
+const PROCESS_KEY = "process_v1";
+const PORTFOLIO_KEY_MC = "mc_portfolio";
+const PACK_INBOX_KEY = "process_inbox_v1";
+const PACK_FIELDS = [
+  ["overview", "Overview: the funnel in a sentence or two", 2, "Funnel"],
+  ["aware", "Awareness: where people first find you", 2],
+  ["lead", "Lead: how they start the free thing or join your list", 2],
+  ["offer", "Offer: how free moves to paid", 2],
+  ["sale", "Sale and after: delivery, follow-up, referrals", 2],
+  ["channels", "Channels and content", 3, "Marketing campaign"],
+  ["schedule", "Schedule", 2],
+  ["results", "Results and lessons", 3],
+];
+
+function readJsonKey(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
+}
+
+function processEndeavours() {
+  const d = readJsonKey(PROCESS_KEY, null);
+  return d && Array.isArray(d.e) ? d.e : [];
+}
+
+function missionControlProjects() {
+  const names = [];
+  const add = (n) => { n = (n || "").trim(); if (n && !names.includes(n)) names.push(n); };
+  readJsonKey(PORTFOLIO_KEY_MC, []).forEach((p) => p && add(p.name));
+  processEndeavours().forEach((e) => add(e.name));
+  return names;
+}
+
+function projectInfo(name) {
+  const e = processEndeavours().find((x) => x.name === name);
+  return { name, id: e ? e.id : null };
+}
+
+function refreshProjectSelect(isContentBoard, preselect) {
+  const row = document.getElementById("modal-project-row");
+  const sel = document.getElementById("modal-project");
+  row.style.display = isContentBoard ? "block" : "none";
+  const names = missionControlProjects();
+  sel.innerHTML = `<option value="">Not for a project</option>` +
+    names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+  if (preselect && names.includes(preselect)) sel.value = preselect;
+  document.getElementById("modal-project-hint").textContent = names.length
+    ? "Pick a project to unlock Pack for Mission Control."
+    : "No projects found yet. Open Mission Control or The Process in this browser first.";
+  updatePackButton();
+}
+
+function updatePackButton() {
+  const has = !!document.getElementById("modal-project").value;
+  const btn = document.getElementById("btn-pack-mc");
+  btn.disabled = !has;
+  btn.title = has ? "Answer the funnel and marketing questions for this project" : "Choose a Mission Control project first";
+}
+
+function openPackModal(projName) {
+  const e = processEndeavours().find((x) => x.name === projName);
+  document.getElementById("pack-sub").textContent =
+    `These are the questions in The Process \u2192 Funnel and marketing for \u201c${projName}\u201d. Answer any you like. Your answers are filed there.`;
+  document.getElementById("pack-fields").innerHTML = PACK_FIELDS.map(([key, label, rows, heading]) => {
+    const existing = e && e.funnel && (e.funnel[key] || "").trim();
+    const note = existing
+      ? `<div class="pack-already">Already in The Process: ${escapeHtml(existing.length > 110 ? existing.slice(0, 110) + "\u2026" : existing)}</div>` : "";
+    return (heading ? `<h3>${heading}</h3>` : "") +
+      `<label for="pack-f-${key}">${label}</label><textarea id="pack-f-${key}" rows="${rows}"></textarea>${note}`;
+  }).join("");
+  document.getElementById("pack-overlay").classList.add("open");
+  document.getElementById("pack-f-overview").focus();
+}
+
+function closePackModal() {
+  document.getElementById("pack-overlay").classList.remove("open");
+}
+
+function collectPackFields() {
+  const out = {};
+  PACK_FIELDS.forEach(([key]) => {
+    const v = (document.getElementById("pack-f-" + key) || { value: "" }).value.trim();
+    if (v) out[key] = v;
+  });
+  return out;
+}
+
+function queuePack(idea, fields) {
+  let inbox = readJsonKey(PACK_INBOX_KEY, []);
+  if (!Array.isArray(inbox)) inbox = [];
+  inbox.push({
+    at: new Date().toISOString(),
+    name: idea.project.name,
+    endeavourId: idea.project.id || null,
+    ideaId: idea.id,
+    ideaTitle: idea.title,
+    link: location.origin + location.pathname + "?openIdea=" + encodeURIComponent(idea.id),
+    fields,
+  });
+  try { localStorage.setItem(PACK_INBOX_KEY, JSON.stringify(inbox)); return true; } catch (e) { return false; }
+}
+
+let flashTimer = null;
+function flashMessage(text) {
+  const el = document.getElementById("c8-flash");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove("show"), 9000);
+}
+
+/* Links from The Process:  ?openIdea=<id>   shows that idea on its board  */
+/*                          ?forName=<project>  opens Add idea for it      */
+function handleDeepLinks() {
+  const p = new URLSearchParams(location.search);
+  const openId = p.get("openIdea"), forName = p.get("forName");
+  if (!openId && !forName) return;
+  if (openId) {
+    const idea = STATE.ideas.find((i) => i.id === openId);
+    const cat = idea && STATE.categories.find((c) => c.id === idea.category);
+    if (cat && cat.board) {
+      STATE.currentBoard = cat.board;
+      syncTabUI();
+      saveToStorage();
+      render();
+      const el = document.querySelector(`.idea-card[data-idea-id="${CSS.escape(openId)}"]`);
+      if (el) { el.scrollIntoView({ block: "center", inline: "center" }); el.style.outline = "3px solid var(--sage)"; }
+    }
+  } else if (forName) {
+    STATE.currentBoard = "content";
+    syncTabUI();
+    saveToStorage();
+    render();
+    document.getElementById("btn-add-idea").click();
+    refreshProjectSelect(true, forName);
+  }
+  ["openIdea", "forName", "forProject"].forEach((k) => p.delete(k));
+  const qs = p.toString();
+  history.replaceState({}, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
 }
 
 /* Deleting a card removes the idea, any Build / Do tasks spawned from it */
@@ -1314,6 +1468,7 @@ function wireToolbar() {
         .forEach((id) => { document.getElementById(id).value = ""; });
     }
 
+    refreshProjectSelect(isContentBoard);
     overlay.classList.add("open");
   });
 
@@ -1321,9 +1476,9 @@ function wireToolbar() {
     overlay.classList.remove("open");
   });
 
-  document.getElementById("btn-save-idea").addEventListener("click", () => {
+  function saveIdeaFromModal() {
     const title = document.getElementById("modal-title").value.trim();
-    if (!title) return;
+    if (!title) { document.getElementById("modal-title").focus(); return null; }
 
     let categoryId = catSelect.value;
 
@@ -1331,7 +1486,7 @@ function wireToolbar() {
       const label = newCatInput.value.trim();
       if (!label) {
         newCatInput.focus();
-        return;
+        return null;
       }
       categoryId = "cat_" + Date.now();
       const colorCycle = Object.keys(CATEGORY_COLOR_VARS);
@@ -1360,6 +1515,8 @@ function wireToolbar() {
       idea.segments = document.getElementById("modal-content-segments").value.trim();
       idea.planDate = document.getElementById("modal-content-plan-date").value || null;
       idea.filmDate = document.getElementById("modal-content-film-date").value || null;
+      const projName = document.getElementById("modal-project").value;
+      if (projName) idea.project = projectInfo(projName);
     }
     STATE.ideas.push(idea);
 
@@ -1373,6 +1530,33 @@ function wireToolbar() {
     saveToStorage();
     overlay.classList.remove("open");
     render();
+    return idea;
+  }
+  document.getElementById("btn-save-idea").addEventListener("click", saveIdeaFromModal);
+
+  /* Pack for Mission Control: answer The Process's funnel and marketing */
+  /* questions while adding the idea.                                      */
+  const projSelect = document.getElementById("modal-project");
+  projSelect.addEventListener("change", updatePackButton);
+  document.getElementById("btn-pack-mc").addEventListener("click", () => {
+    if (!document.getElementById("modal-title").value.trim()) {
+      document.getElementById("modal-project-hint").textContent = "Add a title for the idea first, then pack it.";
+      document.getElementById("modal-title").focus();
+      return;
+    }
+    openPackModal(projSelect.value);
+  });
+  document.getElementById("btn-pack-back").addEventListener("click", closePackModal);
+  document.getElementById("btn-pack-go").addEventListener("click", () => {
+    const fields = collectPackFields();
+    const projName = projSelect.value;
+    const idea = saveIdeaFromModal();
+    closePackModal();
+    if (!idea) return;
+    const ok = queuePack(idea, fields);
+    flashMessage(ok
+      ? `Idea added and packed for \u201c${projName}\u201d. Open The Process \u2192 Funnel and marketing to see it.`
+      : "Idea added, but the pack could not be saved in this browser.");
   });
 }
 
